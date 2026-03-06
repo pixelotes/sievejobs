@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{% block title %}Ofertas — tecnobot{% endblock %}
+{% block header %}Ofertas{% endblock %}
+
+{% block content %}
+
+{# ── Macro cabecera ordenable ──────────────────────────────── #}
+{% macro th_sort(label, col, classes='') %}
+  {% set active = current_sort == col %}
+  {% set next_order = 'asc' if (active and current_order == 'desc') else 'desc' %}
+  {% set arrow = ' ↓' if (active and current_order == 'desc') else (' ↑' if active else '') %}
+  <th class="{{ classes }}">
+    <a href="?{{ base_qs }}&sort={{ col }}&order={{ next_order }}"
+       class="text-decoration-none {{ 'text-body fw-semibold' if active else 'text-muted' }}"
+       style="white-space:nowrap;">{{ label }}{{ arrow }}</a>
+  </th>
+{% endmacro %}
+
+<!-- Filtros -->
+<form method="get" class="d-flex flex-wrap gap-2 align-items-end mb-3">
+  <select name="source" class="form-select form-select-sm" style="width:auto;" onchange="this.form.submit()">
+    <option value="all" {{ 'selected' if current_source == 'all' }}>Todas las fuentes</option>
+    {% for sid in sources %}
+    <option value="{{ sid }}" {{ 'selected' if current_source == sid }}>{{ sid }}</option>
+    {% endfor %}
+  </select>
+
+  <select name="status" class="form-select form-select-sm" style="width:auto;" onchange="this.form.submit()">
+    <option value="all"      {{ 'selected' if current_status == 'all' }}>Todos los estados</option>
+    <option value="applied"  {{ 'selected' if current_status == 'applied' }}>Aplicadas</option>
+    <option value="notified" {{ 'selected' if current_status == 'notified' }}>Notificadas</option>
+    <option value="skipped"  {{ 'selected' if current_status == 'skipped' }}>Descartadas</option>
+  </select>
+
+  <select name="location" class="form-select form-select-sm" style="width:auto;" onchange="this.form.submit()">
+    <option value="all" {{ 'selected' if current_location == 'all' }}>Todas las ubicaciones</option>
+    {% for loc in locations %}
+    <option value="{{ loc }}" {{ 'selected' if current_location == loc }}>{{ loc }}</option>
+    {% endfor %}
+  </select>
+
+  <div class="input-group input-group-sm" style="width:auto;">
+    <span class="input-group-text text-muted" style="font-size:.78rem;">Det. ≥</span>
+    <input type="number" name="min_det" value="{{ current_min_det }}"
+           class="form-control form-control-sm" style="width:4.5rem;" placeholder="—">
+  </div>
+
+  <div class="input-group input-group-sm" style="width:auto;">
+    <span class="input-group-text text-muted" style="font-size:.78rem;">LLM ≥</span>
+    <input type="number" name="min_llm" value="{{ current_min_llm }}"
+           class="form-control form-control-sm" style="width:4.5rem;" placeholder="—" min="0" max="10">
+  </div>
+
+  <input type="text" name="q" value="{{ current_q }}" placeholder="Buscar título o empresa…"
+         class="form-control form-control-sm" style="min-width:12rem; flex:1;">
+  <button type="submit" class="btn btn-sm btn-primary">Filtrar</button>
+  {% if current_source != 'all' or current_status != 'all' or current_q or current_min_det or current_min_llm or current_location != 'all' %}
+  <a href="/jobs" class="btn btn-sm btn-outline-secondary">✕ Limpiar</a>
+  {% endif %}
+</form>
+
+<!-- Tabla -->
+<div class="card">
+  <div class="card-header py-2">
+    <span class="text-muted small">{{ pagination.total }} resultado{{ 's' if pagination.total != 1 }}</span>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-hover table-sm mb-0">
+      <thead class="table-light">
+        <tr>
+          <th>Fuente</th>
+          {{ th_sort('Título',    'title') }}
+          {{ th_sort('Empresa',   'company') }}
+          {{ th_sort('Ubicación', 'location') }}
+          {{ th_sort('Det.',      'det',  'text-center') }}
+          {{ th_sort('LLM',       'llm',  'text-center') }}
+          <th class="text-center">Estado</th>
+          {{ th_sort('Fecha',     'date') }}
+        </tr>
+      </thead>
+      <tbody>
+        {% for job in pagination.items %}
+        <tr class="clickable-row" onclick="window.open('{{ job.url }}','_blank')">
+          <td><span class="src-badge src-{{ job.source }}">{{ job.source }}</span></td>
+          <td style="max-width:200px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="{{ job.title }}">
+            <strong>{{ job.title }}</strong>
+          </td>
+          <td class="text-muted" style="max-width:130px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">{{ job.company }}</td>
+          <td class="text-muted" style="max-width:120px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">{{ job.location }}</td>
+          <td class="text-center">
+            {% if job.det_score is not none %}
+              <span class="{{ 'score-green' if job.det_score >= 5 else ('score-yellow' if job.det_score >= 0 else 'score-red') }}">{{ '%+d' % job.det_score }}</span>
+            {% else %}—{% endif %}
+          </td>
+          <td class="text-center">
+            {% if job.llm_score is not none %}
+              <span class="{{ 'score-green' if job.llm_score >= 7 else ('score-yellow' if job.llm_score >= 4 else 'score-red') }}">{{ job.llm_score }}</span>
+            {% else %}—{% endif %}
+          </td>
+          <td class="text-center">
+            {% if job.applied %}✅
+            {% elif job.notified %}🔔
+            {% elif job.skip_reason %}<span title="{{ job.skip_reason }}">⏭</span>
+            {% else %}—{% endif %}
+          </td>
+          <td class="text-muted" style="white-space:nowrap; font-size:0.8rem;">
+            {{ job.processed_at.strftime('%d/%m %H:%M') if job.processed_at else '—' }}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="8" class="text-center text-muted py-4">No hay ofertas con los filtros seleccionados.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Paginación -->
+  {% if pagination.pages > 1 %}
+  <div class="card-footer d-flex align-items-center gap-3 py-2">
+    {% set qs_page = base_qs ~ "&sort=" ~ current_sort ~ "&order=" ~ current_order %}
+    {% if pagination.has_prev %}
+    <a href="?page={{ pagination.prev_num }}&{{ qs_page }}"
+       class="btn btn-sm btn-outline-secondary">← Anterior</a>
+    {% endif %}
+    <span class="text-muted small">Página {{ pagination.page }} de {{ pagination.pages }}</span>
+    {% if pagination.has_next %}
+    <a href="?page={{ pagination.next_num }}&{{ qs_page }}"
+       class="btn btn-sm btn-outline-secondary">Siguiente →</a>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+
+{% endblock %}

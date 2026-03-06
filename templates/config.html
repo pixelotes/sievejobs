@@ -1,0 +1,173 @@
+{% extends "base.html" %}
+{% block title %}Configuración — tecnobot{% endblock %}
+{% block header %}Configuración{% endblock %}
+
+{% block content %}
+
+{% if saved %}
+<div class="alert alert-success alert-dismissible fade show" role="alert" id="saved-toast">
+  ✅ Configuración guardada correctamente.
+  <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+</div>
+<script>setTimeout(() => { const t = document.getElementById('saved-toast'); if(t) t.remove(); }, 3000);</script>
+{% endif %}
+
+<form method="post" action="/config">
+
+  <!-- LLM -->
+  <div class="card mb-3">
+    <div class="card-header fw-semibold">🤖 LLM</div>
+    <div class="card-body">
+      <div class="row g-3">
+        <div class="col-md-6">
+          <label class="form-label small fw-semibold">Base URL</label>
+          <input type="url" name="llm_base_url" value="{{ current.get('llm_base_url', '') }}"
+                 class="form-control form-control-sm" placeholder="http://localhost:11434/v1">
+        </div>
+        <div class="col-md-6">
+          <label class="form-label small fw-semibold">API Key</label>
+          <input type="text" name="llm_api_key" value="{{ current.get('llm_api_key', '') }}"
+                 class="form-control form-control-sm" placeholder="ollama">
+        </div>
+        <div class="col-md-6">
+          <label class="form-label small fw-semibold">Modelo</label>
+          <input type="text" name="llm_model" value="{{ current.get('llm_model', '') }}"
+                 class="form-control form-control-sm" placeholder="llama3.1:8b">
+        </div>
+        <div class="col-12">
+          <label class="form-label small fw-semibold">System prompt de evaluación</label>
+          <textarea name="evaluation_prompt" rows="7"
+                    class="form-control form-control-sm font-monospace" style="font-size:.8rem;">{{ current.get('evaluation_prompt', '') }}</textarea>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Telegram -->
+  <div class="card mb-3">
+    <div class="card-header fw-semibold">📨 Telegram</div>
+    <div class="card-body">
+      <div class="row g-3">
+        <div class="col-md-6">
+          <label class="form-label small fw-semibold">Bot Token</label>
+          <input type="text" name="telegram_token" value="{{ current.get('telegram_token', '') }}"
+                 class="form-control form-control-sm" placeholder="123456789:AAF...">
+        </div>
+        <div class="col-md-6">
+          <label class="form-label small fw-semibold">Chat ID</label>
+          <input type="text" name="telegram_chat_id" value="{{ current.get('telegram_chat_id', '') }}"
+                 class="form-control form-control-sm" placeholder="-100...">
+        </div>
+        <div class="col-12 d-flex align-items-center gap-3">
+          <button type="button" class="btn btn-sm btn-outline-secondary" onclick="testTelegram(this)">
+            📤 Enviar mensaje de prueba
+          </button>
+          <span id="telegram-result" class="small fw-semibold"></span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Provider sections -->
+  {% for sid, fields in schemas.items() %}
+  {% set sections = fields | groupby('section') %}
+  {% for section_name, section_fields in sections %}
+  <div class="card mb-3">
+    <div class="card-header fw-semibold">
+      {% if sid == 'tecnoempleo' %}🔵{% elif sid == 'linkedin' %}🔷{% else %}🔌{% endif %}
+      {{ section_name }}
+    </div>
+    <div class="card-body">
+
+      {% if current.get(sid + '_easy_apply_enabled') %}
+      <div class="alert alert-warning py-2 small" role="alert">
+        ⚠️ <strong>Easy Apply activado.</strong> Puede resultar en bans de cuenta LinkedIn. Úsalo bajo tu responsabilidad.
+      </div>
+      {% endif %}
+
+      <div class="row g-3">
+        {% for field in section_fields %}
+        <div class="col-{{ '12' if field.type in ('textarea',) else 'md-6' }}">
+          {% set val = current.get(field.key, field.default) %}
+
+          {% if field.type == 'bool' %}
+          <div class="form-check form-switch">
+            <input class="form-check-input" type="checkbox" role="switch"
+                   name="{{ field.key }}" id="{{ field.key }}"
+                   {{ 'checked' if val }}>
+            <label class="form-check-label small fw-semibold" for="{{ field.key }}">
+              {{ field.label }}
+            </label>
+            {% if field.get('description') %}
+            <div class="text-muted" style="font-size:.78rem;">{{ field.description }}</div>
+            {% endif %}
+          </div>
+
+          {% elif field.type == 'slider' %}
+          <label class="form-label small fw-semibold">{{ field.label }}</label>
+          {% if field.get('description') %}<div class="text-muted mb-1" style="font-size:.78rem;">{{ field.description }}</div>{% endif %}
+          <div class="d-flex align-items-center gap-2">
+            <input type="range" class="form-range" name="{{ field.key }}"
+                   min="-10" max="10" value="{{ val | int }}"
+                   oninput="this.nextElementSibling.textContent=this.value">
+            <code class="fw-bold" style="min-width:2rem; text-align:center;">{{ val | int }}</code>
+          </div>
+
+          {% elif field.type == 'textarea' %}
+          <label class="form-label small fw-semibold">{{ field.label }}</label>
+          {% if field.get('description') %}<div class="text-muted mb-1" style="font-size:.78rem;">{{ field.description }}</div>{% endif %}
+          <textarea name="{{ field.key }}" rows="4"
+                    class="form-control form-control-sm font-monospace" style="font-size:.8rem;">{{ val }}</textarea>
+
+          {% elif field.type == 'password' %}
+          <label class="form-label small fw-semibold">{{ field.label }}</label>
+          {% if field.get('description') %}<div class="text-muted mb-1" style="font-size:.78rem;">{{ field.description }}</div>{% endif %}
+          <input type="password" name="{{ field.key }}"
+                 placeholder="{{ '(configurado — dejar vacío para no cambiar)' if val else '(vacío)' }}"
+                 class="form-control form-control-sm" autocomplete="new-password">
+
+          {% elif field.type == 'int' %}
+          <label class="form-label small fw-semibold">{{ field.label }}</label>
+          {% if field.get('description') %}<div class="text-muted mb-1" style="font-size:.78rem;">{{ field.description }}</div>{% endif %}
+          <input type="number" name="{{ field.key }}" value="{{ val }}" class="form-control form-control-sm">
+
+          {% else %}
+          <label class="form-label small fw-semibold">{{ field.label }}</label>
+          {% if field.get('description') %}<div class="text-muted mb-1" style="font-size:.78rem;">{{ field.description }}</div>{% endif %}
+          <input type="{{ 'url' if field.type == 'url' else 'text' }}"
+                 name="{{ field.key }}" value="{{ val }}" class="form-control form-control-sm">
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+  {% endfor %}
+
+  <!-- Sticky save button -->
+  <div class="position-sticky bottom-0 bg-body border-top py-2 px-0 mt-2" style="left:0; right:0; z-index:50;">
+    <button type="submit" class="btn btn-primary">💾 Guardar configuración</button>
+  </div>
+
+</form>
+
+<script>
+async function testTelegram(btn) {
+  const orig = btn.textContent;
+  btn.disabled = true; btn.textContent = '⏳ Enviando…';
+  const res = document.getElementById('telegram-result');
+  res.textContent = '';
+  try {
+    const r = await fetch('/api/telegram/test', { method: 'POST' });
+    const d = await r.json();
+    res.textContent = d.ok ? '✅ Enviado' : '❌ Error (revisa token y chat_id)';
+    res.style.color = d.ok ? 'var(--bs-success)' : 'var(--bs-danger)';
+  } catch(e) {
+    res.textContent = '❌ Error de red';
+    res.style.color = 'var(--bs-danger)';
+  }
+  btn.disabled = false; btn.textContent = orig;
+}
+</script>
+{% endblock %}

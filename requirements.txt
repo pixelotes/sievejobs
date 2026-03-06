@@ -1,0 +1,41 @@
+# tecnobot — dependencias completas
+# Activar venv antes: source .venv/bin/activate
+# pip install -r requirements.txt
+# playwright install chromium
+
+# Web
+flask>=3.0.0
+flask-socketio>=5.3.6
+flask-sqlalchemy>=3.1.1
+
+# Scheduler
+apscheduler>=3.10.4
+sqlalchemy>=2.0.0
+
+# Async mode para flask-socketio
+eventlet>=0.35.1
+
+# Seguridad
+cryptography>=42.0.0
+
+# Scraping — Tecnoempleo (TLS fingerprint spoofing)
+curl_cffi>=0.7.0
+
+# HTTP genérico (Telegram, LinkedIn RSS headers)
+requests>=2.31.0
+
+# Parsing
+beautifulsoup4>=4.12.0
+feedparser>=6.0.10
+
+# LLM (compatible OpenAI: Ollama, LM Studio, OpenAI)
+openai>=1.12.0
+
+# Browser automation (LinkedIn Easy Apply, Tecnoempleo apply)
+playwright>=1.42.0
+
+# Terminal UI (CLI)
+rich>=13.7.0
+
+# Utilidades
+python-dotenv>=1.0.0

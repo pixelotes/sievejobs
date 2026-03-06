@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Logs — tecnobot{% endblock %}
+{% block header %}Logs en tiempo real{% endblock %}
+
+{% block content %}
+<div style="display:flex; flex-direction:column; gap:0.75rem; height:calc(100vh - 7rem);">
+
+  <!-- Controls -->
+  <div class="d-flex flex-wrap align-items-center gap-2">
+    <select id="filter-source" class="form-select form-select-sm" style="width:auto;" onchange="filterLogs()">
+      <option value="all">Todas las fuentes</option>
+      {% for sid in sources %}
+      <option value="{{ sid }}">{{ sid }}</option>
+      {% endfor %}
+    </select>
+
+    <div class="form-check form-switch mb-0 ms-1">
+      <input class="form-check-input" type="checkbox" id="auto-scroll" checked>
+      <label class="form-check-label small" for="auto-scroll">Auto-scroll</label>
+    </div>
+
+    <span id="connection-status" class="badge bg-secondary ms-1">⚪ Conectando…</span>
+
+    <button class="btn btn-sm btn-outline-secondary ms-auto" onclick="clearLogs()">🗑 Limpiar</button>
+  </div>
+
+  <!-- Terminal -->
+  <div class="flex-grow-1 rounded border overflow-hidden d-flex flex-column" style="background:#030712; border-color:#374151 !important;">
+    <!-- Title bar -->
+    <div class="d-flex align-items-center gap-2 px-3 py-2" style="background:#111827; border-bottom:1px solid #374151; flex-shrink:0;">
+      <span style="width:.7rem;height:.7rem;border-radius:50%;background:#ef4444;display:inline-block;"></span>
+      <span style="width:.7rem;height:.7rem;border-radius:50%;background:#eab308;display:inline-block;"></span>
+      <span style="width:.7rem;height:.7rem;border-radius:50%;background:#22c55e;display:inline-block;"></span>
+      <code style="font-size:.72rem;color:#9ca3af;background:transparent;padding:0;border:none;margin-left:.5rem;">logs · stream</code>
+    </div>
+    <!-- Log lines -->
+    <div id="log-terminal" class="flex-grow-1 overflow-y-auto p-3" style="font-family:monospace;font-size:.78rem;line-height:1.6;">
+      <div id="log-empty" style="color:#6b7280;text-align:center;padding:2rem;">
+        Esperando logs… Ejecuta un ciclo desde el Dashboard.
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+const SOURCES = {{ sources | tojson }};
+</script>
+{% endblock %}

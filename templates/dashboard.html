@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — tecnobot{% endblock %}
+{% block header %}Dashboard{% endblock %}
+
+{% block content %}
+
+<!-- Stat cards -->
+<div class="row g-3 mb-4">
+  <div class="col-6 col-md-3">
+    <div class="card text-center h-100">
+      <div class="card-body py-3">
+        <div class="text-muted small text-uppercase fw-semibold mb-1" style="letter-spacing:.05em; font-size:.72rem;">Ofertas hoy</div>
+        <div class="fw-bold" style="font-size:2.25rem; line-height:1;" id="stat-found">{{ today.found }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card text-center h-100">
+      <div class="card-body py-3">
+        <div class="text-muted small text-uppercase fw-semibold mb-1" style="letter-spacing:.05em; font-size:.72rem;">Notificadas</div>
+        <div class="fw-bold" style="font-size:2.25rem; line-height:1;" id="stat-notified">{{ today.notified }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card text-center h-100">
+      <div class="card-body py-3">
+        <div class="text-muted small text-uppercase fw-semibold mb-1" style="letter-spacing:.05em; font-size:.72rem;">Aplicadas</div>
+        <div class="fw-bold" style="font-size:2.25rem; line-height:1;" id="stat-applied">{{ today.applied }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card text-center h-100">
+      <div class="card-body py-3">
+        <div class="text-muted small text-uppercase fw-semibold mb-1" style="letter-spacing:.05em; font-size:.72rem;">En historial</div>
+        <div class="fw-bold" style="font-size:2.25rem; line-height:1;">{{ today.total }}</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Provider cards -->
+<div class="row g-3 mb-4">
+  {% for sid, pstat in provider_stats.items() %}
+  <div class="col-md-6">
+    <div class="card h-100">
+      <div class="card-body">
+        <div class="d-flex align-items-center justify-content-between mb-2">
+          <h6 class="card-title mb-0 fw-bold">{{ pstat.display_name }}</h6>
+          <span class="status-badge status-{{ 'running' if pstat.running else ('paused' if pstat.paused else 'idle') }}"
+                id="badge-{{ sid }}">{{ 'running' if pstat.running else ('paused' if pstat.paused else 'idle') }}</span>
+        </div>
+
+        <p class="text-muted small mb-3" style="line-height:1.8;">
+          Próxima ejecución:
+          <strong id="next-run-{{ sid }}">{{ pstat.next_run.strftime('%H:%M') if pstat.next_run else '—' }}</strong><br>
+          Total en historial: <strong>{{ pstat.total }}</strong><br>
+          Hoy — encontradas: {{ pstat.today_found }} · notificadas: {{ pstat.today_notified }} · aplicadas: {{ pstat.today_applied }}
+        </p>
+
+        <div class="d-flex gap-2">
+          <button class="btn btn-sm btn-primary" onclick="triggerRun('{{ sid }}')" id="btn-run-{{ sid }}">
+            ▶ Ejecutar
+          </button>
+          {% if pstat.paused %}
+          <button class="btn btn-sm btn-outline-secondary" onclick="schedulerAction('{{ sid }}', 'resume')">▶ Reanudar</button>
+          {% else %}
+          <button class="btn btn-sm btn-outline-secondary" onclick="schedulerAction('{{ sid }}', 'pause')">⏸ Pausar</button>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+
+<!-- Recent jobs -->
+<div class="card">
+  <div class="card-header d-flex align-items-center justify-content-between">
+    <strong>Últimas ofertas procesadas</strong>
+    <a href="/jobs" class="btn btn-sm btn-outline-secondary">Ver todas →</a>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-hover table-sm mb-0">
+      <thead class="table-light">
+        <tr>
+          <th>Fuente</th>
+          <th>Título</th>
+          <th>Empresa</th>
+          <th class="text-center">LLM</th>
+          <th class="text-center">Estado</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for job in recent_jobs %}
+        <tr class="clickable-row" onclick="window.open('{{ job.url }}','_blank')">
+          <td><span class="src-badge src-{{ job.source }}">{{ job.source }}</span></td>
+          <td style="max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+            <strong>{{ job.title }}</strong>
+          </td>
+          <td class="text-muted">{{ job.company }}</td>
+          <td class="text-center">
+            {% if job.llm_score is not none %}
+              <span class="{{ 'score-green' if job.llm_score >= 7 else ('score-yellow' if job.llm_score >= 4 else 'score-red') }}">{{ job.llm_score }}</span>
+            {% else %}—{% endif %}
+          </td>
+          <td class="text-center">
+            {% if job.applied %}✅{% elif job.notified %}🔔{% elif job.skip_reason %}⏭{% else %}—{% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="text-center text-muted py-4">Sin ofertas en las últimas 24h</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+// IDs de los providers para el polling
+const PROVIDER_IDS = {{ provider_stats.keys() | list | tojson }};
+</script>
+{% endblock %}
