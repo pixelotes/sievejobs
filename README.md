@@ -1,5 +1,7 @@
 # sievejobs
 
+<img src="static/applogo2.png" width="200"/>
+
 Agregador de ofertas de empleo con pipeline de evaluación por LLM, scoring determinista configurable, alertas Telegram y generación automática de CV adaptado y carta de presentación.
 
 ---
