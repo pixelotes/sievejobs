@@ -62,13 +62,17 @@
 <body>
 
   <aside id="sidebar">
-    <a href="/" class="brand d-block">🤖 tecnobot</a>
+    <a href="/" class="brand d-block" style="padding:0; border-bottom:1px solid #334155;">
+      <img src="/static/applogo2.png" alt="sievejobs" style="width:100%; display:block;">
+    </a>
     <nav class="d-flex flex-column gap-1">
       {% set p = request.path %}
       <a href="/"       class="nav-link {{ 'active' if p == '/' }}">📊 Dashboard</a>
       <a href="/jobs"   class="nav-link {{ 'active' if p == '/jobs' }}">💼 Ofertas</a>
-      <a href="/config" class="nav-link {{ 'active' if p == '/config' }}">⚙️ Configuración</a>
-      <a href="/logs"   class="nav-link {{ 'active' if p == '/logs' }}">📋 Logs</a>
+      <a href="/config"    class="nav-link {{ 'active' if p == '/config' }}">⚙️ Configuración</a>
+      <a href="/candidate" class="nav-link {{ 'active' if p == '/candidate' }}">👤 Perfil</a>
+      <a href="/scoring"   class="nav-link {{ 'active' if p == '/scoring' }}">🎯 Scoring</a>
+      <a href="/logs"      class="nav-link {{ 'active' if p == '/logs' }}">📋 Logs</a>
     </nav>
     <div class="sidebar-footer">tecnobot v0.1</div>
   </aside>

@@ -19,6 +19,9 @@ _running: dict[str, bool] = {}
 _scheduler: BackgroundScheduler = None
 _app = None
 
+# Lock global: solo un provider puede correr a la vez (protege la LLM local)
+_global_lock = threading.Lock()
+
 
 # ══════════════════════════════════════════════════════════════
 #  Setup
@@ -109,9 +112,18 @@ def get_next_run(source_id: str) -> datetime | None:
 def restore_scheduled_jobs(scheduler: BackgroundScheduler) -> None:
     """
     Lee los intervalos desde AppConfig y reprograma los providers.
+    Elimina jobs huérfanos de providers desactivados.
     Llamar tras db.create_all() + init_default_config().
     """
     from providers import REGISTRY
+
+    # Limpiar jobs de providers que ya no están en REGISTRY
+    for job in scheduler.get_jobs():
+        if job.id.startswith("provider_"):
+            sid = job.id[len("provider_"):]
+            if sid not in REGISTRY:
+                scheduler.remove_job(job.id)
+                log.info(f"Eliminado job huérfano: {job.id}")
 
     with _app.app_context():
         from models import AppConfig
@@ -136,47 +148,56 @@ def run_provider_job(source_id: str) -> None:
         log.warning(f"Ciclo de {source_id} ya en curso, omitiendo.")
         return
 
+    from app import make_log_callback
+
+    # Esperar turno — solo un provider a la vez (protege la LLM local)
+    if _global_lock.locked():
+        make_log_callback(source_id)(f"En cola, esperando a que termine otro provider…", "INFO")
+    _global_lock.acquire()
+
     _running[source_id] = True
     started = datetime.now(timezone.utc)
 
     from models import db, RunLog
     from providers import get_provider
     from config import get_config
-    from app import make_log_callback, socketio
+    from app import socketio
 
     run_log = None
 
-    with _app.app_context():
-        run_log = RunLog(source=source_id, started_at=started)
-        db.session.add(run_log)
-        db.session.commit()
-
-        try:
-            provider     = get_provider(source_id)
-            log_callback = make_log_callback(source_id)
-            config       = get_config(source_id)
-
-            stats = provider.run_once(
-                config       = config,
-                db_session   = db.session,
-                log_callback = log_callback,
-            )
-
-            run_log.finished_at   = datetime.now(timezone.utc)
-            run_log.jobs_found    = stats.get("found", 0)
-            run_log.jobs_notified = stats.get("notified", 0)
-            run_log.jobs_applied  = stats.get("applied", 0)
+    try:
+        with _app.app_context():
+            run_log = RunLog(source=source_id, started_at=started)
+            db.session.add(run_log)
             db.session.commit()
 
-            socketio.emit("cycle_done", {"source": source_id, "stats": stats})
+            try:
+                provider     = get_provider(source_id)
+                log_callback = make_log_callback(source_id)
+                config       = get_config(source_id)
 
-        except Exception as e:
-            log.error(f"Error en ciclo {source_id}: {e}", exc_info=True)
-            if run_log:
-                run_log.finished_at = datetime.now(timezone.utc)
-                run_log.error       = str(e)
+                stats = provider.run_once(
+                    config       = config,
+                    db_session   = db.session,
+                    log_callback = log_callback,
+                )
+
+                run_log.finished_at   = datetime.now(timezone.utc)
+                run_log.jobs_found    = stats.get("found", 0)
+                run_log.jobs_notified = stats.get("notified", 0)
+                run_log.jobs_applied  = stats.get("applied", 0)
                 db.session.commit()
-            make_log_callback(source_id)(f"Error fatal: {e}", "ERROR")
 
-        finally:
-            _running[source_id] = False
+                socketio.emit("cycle_done", {"source": source_id, "stats": stats}, namespace="/")
+
+            except Exception as e:
+                log.error(f"Error en ciclo {source_id}: {e}", exc_info=True)
+                if run_log:
+                    run_log.finished_at = datetime.now(timezone.utc)
+                    run_log.error       = str(e)
+                    db.session.commit()
+                make_log_callback(source_id)(f"Error fatal: {e}", "ERROR")
+
+    finally:
+        _running[source_id] = False
+        _global_lock.release()

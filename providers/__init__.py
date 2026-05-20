@@ -15,7 +15,7 @@ REGISTRY: dict[str, type[JobProvider]] = {}
 
 def _discover() -> None:
     for _, name, _ in pkgutil.iter_modules(__path__):
-        if name == "base":
+        if name in ("base", "linkedin"):
             continue
         mod = importlib.import_module(f".{name}", package=__name__)
         for attr in vars(mod).values():

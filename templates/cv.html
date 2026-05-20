@@ -1,0 +1,214 @@
+{% extends "base.html" %}
+{% block title %}CV — {{ job.title }} — tecnobot{% endblock %}
+{% block header %}CV generado{% endblock %}
+
+{% block content %}
+
+<!-- Breadcrumb -->
+<nav aria-label="breadcrumb" class="mb-3">
+  <ol class="breadcrumb small">
+    <li class="breadcrumb-item"><a href="/jobs">Ofertas</a></li>
+    <li class="breadcrumb-item active" aria-current="page">{{ job.title[:60] }}</li>
+  </ol>
+</nav>
+
+<!-- Resumen oferta -->
+<div class="card mb-3">
+  <div class="card-body py-2 d-flex align-items-center gap-3 flex-wrap">
+    <div>
+      <strong>{{ job.title }}</strong>
+      <span class="text-muted"> — {{ job.company }}</span>
+      <span class="text-muted small ms-2">{{ job.location }}</span>
+    </div>
+    {% if job.llm_score is not none %}
+    <span class="{{ 'score-green' if job.llm_score >= 7 else ('score-yellow' if job.llm_score >= 4 else 'score-red') }}">
+      LLM {{ job.llm_score }}/10
+    </span>
+    {% endif %}
+    <a href="{{ job.url }}" target="_blank"
+       class="btn btn-sm btn-outline-secondary ms-auto" rel="noopener">
+      Ver oferta original
+    </a>
+  </div>
+</div>
+
+{% if cv is none or (not cv.cv_markdown and not cv.cover_letter_markdown) %}
+
+<div class="card mb-3">
+  <div class="card-body">
+    {% if cv and cv.error %}
+    <div class="alert alert-danger mb-3 small">
+      Error en la última generación: {{ cv.error }}
+    </div>
+    {% endif %}
+    <p class="text-muted mb-3">No hay CV generado para esta oferta todavía.</p>
+    <button class="btn btn-primary" id="btn-generate"
+            onclick="generateCv('{{ job.job_id }}')">
+      Generar CV y carta
+    </button>
+    <span id="generate-status" class="ms-3 text-muted small"></span>
+  </div>
+</div>
+
+{% else %}
+
+{% if cv.error %}
+<div class="alert alert-warning py-2 small mb-3">
+  ⚠️ Generación parcial — {{ cv.error }}
+  <button class="btn btn-sm btn-outline-warning ms-3" onclick="generateCv('{{ job.job_id }}')">Reintentar</button>
+</div>
+{% endif %}
+
+<div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+  <ul class="nav nav-tabs" id="cvTabs" role="tablist">
+    <li class="nav-item" role="presentation">
+      <button class="nav-link active" id="cv-tab" data-bs-toggle="tab"
+              data-bs-target="#cv-panel" type="button" role="tab">
+        CV adaptado
+      </button>
+    </li>
+    <li class="nav-item" role="presentation">
+      <button class="nav-link" id="cl-tab" data-bs-toggle="tab"
+              data-bs-target="#cl-panel" type="button" role="tab">
+        Carta de presentación
+      </button>
+    </li>
+  </ul>
+
+  <div class="d-flex gap-2 align-items-center flex-wrap">
+    {% if cv.generated_at %}
+    <span class="text-muted small">{{ cv.generated_at.strftime('%d/%m/%Y %H:%M') }}</span>
+    {% endif %}
+    <select id="cv-tpl" class="form-select form-select-sm" style="width:auto;"
+            onchange="updatePdfLinks()">
+      {% for key, name in cv_templates.items() %}
+      <option value="{{ key }}" {{ 'selected' if key == default_template }}>{{ name }}</option>
+      {% endfor %}
+    </select>
+    <button class="btn btn-sm btn-outline-secondary" id="btn-generate"
+            onclick="generateCv('{{ job.job_id }}')">
+      Regenerar
+    </button>
+    <span id="generate-status" class="text-muted small"></span>
+  </div>
+</div>
+
+<div class="tab-content" id="cvTabsContent">
+
+  <!-- CV adaptado -->
+  <div class="tab-pane fade show active" id="cv-panel" role="tabpanel">
+    <div class="card">
+      <div class="card-header py-2 d-flex justify-content-between align-items-center">
+        <span class="fw-semibold small">CV adaptado</span>
+        <div class="d-flex gap-2">
+          <a href="/api/cv/{{ job.job_id }}/download?doc=cv&fmt=md"
+             class="btn btn-sm btn-outline-secondary">Descargar .md</a>
+          <a id="cv-pdf-link"
+             href="/api/cv/{{ job.job_id }}/download?doc=cv&fmt=pdf&template={{ default_template }}"
+             class="btn btn-sm btn-primary">Descargar PDF</a>
+        </div>
+      </div>
+      <div class="card-body">
+        <div id="cv-rendered" class="cv-preview"></div>
+        <details class="mt-3">
+          <summary class="text-muted small" style="cursor:pointer;">Ver Markdown raw</summary>
+          <pre class="mt-2 p-3 small font-monospace"
+               style="white-space:pre-wrap; background:#1e293b; color:#e2e8f0;
+                      border-radius:6px; max-height:400px; overflow-y:auto;">{{ cv.cv_markdown }}</pre>
+        </details>
+      </div>
+    </div>
+  </div>
+
+  <!-- Carta de presentación -->
+  <div class="tab-pane fade" id="cl-panel" role="tabpanel">
+    <div class="card">
+      <div class="card-header py-2 d-flex justify-content-between align-items-center">
+        <span class="fw-semibold small">Carta de presentación</span>
+        <div class="d-flex gap-2">
+          <a href="/api/cv/{{ job.job_id }}/download?doc=cover_letter&fmt=md"
+             class="btn btn-sm btn-outline-secondary">Descargar .md</a>
+          <a id="cl-pdf-link"
+             href="/api/cv/{{ job.job_id }}/download?doc=cover_letter&fmt=pdf&template={{ default_template }}"
+             class="btn btn-sm btn-primary">Descargar PDF</a>
+        </div>
+      </div>
+      <div class="card-body">
+        {% if cv.cover_letter_markdown %}
+        <div id="cl-rendered" class="cv-preview"></div>
+        <details class="mt-3">
+          <summary class="text-muted small" style="cursor:pointer;">Ver Markdown raw</summary>
+          <pre class="mt-2 p-3 small font-monospace"
+               style="white-space:pre-wrap; background:#1e293b; color:#e2e8f0;
+                      border-radius:6px; max-height:400px; overflow-y:auto;">{{ cv.cover_letter_markdown }}</pre>
+        </details>
+        {% else %}
+        <p class="text-muted small mb-0">Carta no generada — usa <strong>Regenerar</strong> para intentarlo de nuevo.</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+</div>
+{% endif %}
+
+<!-- marked.js — solo en este template -->
+<script src="https://cdn.jsdelivr.net/npm/marked@12/marked.min.js"></script>
+<style>
+  .cv-preview { padding: .5rem 0; }
+  .cv-preview h1 { font-size: 1.5rem; border-bottom: 2px solid var(--bs-border-color); padding-bottom: .3rem; margin-bottom: .5rem; }
+  .cv-preview h2 { font-size: 1.15rem; border-bottom: 1px solid var(--bs-border-color); padding-bottom: .2rem; margin-top: 1.2rem; }
+  .cv-preview h3 { font-size: 1rem; margin-top: .8rem; }
+  .cv-preview ul, .cv-preview ol { padding-left: 1.4rem; }
+  .cv-preview li { margin-bottom: .15rem; }
+  .cv-preview a  { color: var(--bs-link-color); }
+  .cv-preview hr { border-color: var(--bs-border-color); }
+  .cv-preview table { width: 100%; border-collapse: collapse; margin: .5rem 0; }
+  .cv-preview th, .cv-preview td { border: 1px solid var(--bs-border-color); padding: .3rem .6rem; font-size: .9rem; }
+  .cv-preview th { background: var(--bs-light); font-weight: 600; }
+</style>
+<script>
+const cvMd = {{ cv.cv_markdown           | tojson if cv and cv.cv_markdown           else 'null' }};
+const clMd = {{ cv.cover_letter_markdown | tojson if cv and cv.cover_letter_markdown else 'null' }};
+
+if (cvMd) document.getElementById('cv-rendered').innerHTML = marked.parse(cvMd);
+if (clMd) document.getElementById('cl-rendered').innerHTML = marked.parse(clMd);
+
+// Activar pestaña carta si se llega con #cl
+if (window.location.hash === '#cl') {
+  const tab = document.getElementById('cl-tab');
+  if (tab) bootstrap.Tab.getOrCreateInstance(tab).show();
+}
+
+function updatePdfLinks() {
+  const tpl = document.getElementById('cv-tpl').value;
+  const base = '/api/cv/{{ job.job_id }}/download';
+  document.getElementById('cv-pdf-link').href = `${base}?doc=cv&fmt=pdf&template=${tpl}`;
+  document.getElementById('cl-pdf-link').href = `${base}?doc=cover_letter&fmt=pdf&template=${tpl}`;
+}
+
+async function generateCv(jobId) {
+  const btn    = document.getElementById('btn-generate');
+  const status = document.getElementById('generate-status');
+  btn.disabled = true;
+  btn.textContent = 'Generando…';
+  status.textContent = 'Puede tardar 60–120 s con un modelo local…';
+  try {
+    const r = await fetch(`/api/cv/generate/${jobId}`, { method: 'POST' });
+    const d = await r.json();
+    if (d.ok) {
+      status.textContent = 'Listo. Recargando…';
+      setTimeout(() => location.reload(), 800);
+    } else {
+      status.textContent = 'Error — revisa los logs.';
+      btn.disabled = false;
+      btn.textContent = '{{ "Regenerar" if cv else "Generar CV y carta" }}';
+    }
+  } catch(e) {
+    status.textContent = 'Error de red: ' + e.message;
+    btn.disabled = false;
+  }
+}
+</script>
+
+{% endblock %}

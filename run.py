@@ -26,6 +26,14 @@ app = create_app()
 with app.app_context():
     db.create_all()
     init_default_config()
+    # ── Schema migrations (safe, idempotent) ─────────────────────────────────
+    from sqlalchemy import text, inspect as sa_inspect
+    with db.engine.connect() as conn:
+        existing = {c["name"] for c in sa_inspect(db.engine).get_columns("processed_jobs")}
+        if "full_desc" not in existing:
+            conn.execute(text("ALTER TABLE processed_jobs ADD COLUMN full_desc TEXT"))
+            conn.commit()
+            logging.getLogger(__name__).info("Migración: añadida columna processed_jobs.full_desc")
 
 from scheduler import create_scheduler, restore_scheduled_jobs
 

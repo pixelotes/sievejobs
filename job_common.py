@@ -4,6 +4,7 @@ job_common.py  —  Abstracciones compartidas entre tecnoempleo_bot y linkedin_b
 Contiene: Job, AppliedJobsLog, DeterministicScorer, evaluate_llm
 """
 
+import html as _html_lib
 import json
 import logging
 import re
@@ -181,6 +182,16 @@ _MULTIPLIERS: dict[str, float] = {
 
 class DeterministicScorer:
 
+    def __init__(self, config: dict | None = None):
+        """
+        Si se pasa config, usa scoring_positive/scoring_negative de AppConfig.
+        Fallback a los hardcoded si las listas están vacías o no hay config.
+        """
+        pos = (config or {}).get("scoring_positive", [])
+        neg = (config or {}).get("scoring_negative", [])
+        self._positive = [tuple(p) for p in pos] if pos else _POSITIVE
+        self._negative = [tuple(n) for n in neg] if neg else _NEGATIVE
+
     def score(self, job: Job) -> int:
         text = (
             f"{job.title} {job.company} {job.location} "
@@ -188,10 +199,10 @@ class DeterministicScorer:
         ).lower()
 
         points = 0
-        for keyword, pts in _POSITIVE:
+        for keyword, pts in self._positive:
             if keyword in text:
                 points += pts
-        for keyword, pts in _NEGATIVE:
+        for keyword, pts in self._negative:
             if keyword in text:
                 points += pts
 
@@ -255,6 +266,43 @@ def evaluate_llm(
     except Exception as e:
         log.warning(f"Error LLM '{job.title}': {e}")
         return 0, False, f"Error LLM: {e}"
+
+
+# ══════════════════════════════════════════════════════════════
+#  PROMPT BUILDER
+# ══════════════════════════════════════════════════════════════
+def _strip_html(text: str) -> str:
+    """Convierte HTML básico de editor WYSIWYG a texto plano."""
+    text = re.sub(r'<br\s*/?>', '\n', text, flags=re.IGNORECASE)
+    text = re.sub(r'</p>|</div>|</li>', '\n', text, flags=re.IGNORECASE)
+    text = re.sub(r'<[^>]+>', '', text)
+    text = _html_lib.unescape(text)
+    text = re.sub(r'\n{3,}', '\n\n', text)
+    return text.strip()
+
+
+def build_evaluation_prompt(config: dict) -> str:
+    """
+    Combina el system prompt de evaluación con el perfil del candidato.
+    Si no hay perfil configurado, devuelve solo el evaluation_prompt base.
+    """
+    base = config.get("evaluation_prompt", "").strip()
+
+    parts = []
+    seeking = _strip_html(config.get("candidate_seeking", ""))
+    about   = _strip_html(config.get("candidate_about",   ""))
+    skills  = config.get("candidate_skills",  [])   # lista de strings
+
+    if seeking or about or skills:
+        parts.append("\n\n---\nPERFIL DEL CANDIDATO (úsalo para evaluar el encaje):")
+        if seeking:
+            parts.append(f"\n¿Qué busca?\n{seeking}")
+        if about:
+            parts.append(f"\nSobre el candidato:\n{about}")
+        if skills:
+            parts.append(f"\nSkills: {', '.join(skills)}")
+
+    return base + "".join(parts)
 
 
 # ══════════════════════════════════════════════════════════════

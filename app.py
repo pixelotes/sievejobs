@@ -5,10 +5,12 @@ app.py — Flask application factory para tecnobot
 import os
 from datetime import datetime, timezone
 
-from flask import Flask, render_template, request, redirect, url_for, jsonify
+import json as _json
+
+from flask import Flask, render_template, request, redirect, url_for, jsonify, flash
 from flask_socketio import SocketIO
 
-from models import db, AppConfig, ProcessedJob, RunLog
+from models import db, AppConfig, ProcessedJob, RunLog, GeneratedCV
 
 # ── Instancias globales ────────────────────────────────────────────────────────
 socketio = SocketIO(cors_allowed_origins="*", async_mode="threading")
@@ -41,7 +43,7 @@ def make_log_callback(source: str):
             "level":  level,
             "msg":    msg,
             "ts":     datetime.now(timezone.utc).isoformat(),
-        })
+        }, namespace="/")
     return callback
 
 
@@ -215,6 +217,24 @@ def _register_routes(app: Flask) -> None:
             if val:
                 AppConfig.set(key, val)
 
+        # CV generation
+        for key in ("cv_tailoring_prompt", "cover_letter_prompt"):
+            val = request.form.get(key, "").strip()
+            if val:
+                AppConfig.set(key, val)
+        AppConfig.set("cv_generation_enabled", "cv_generation_enabled" in request.form)
+        try:
+            AppConfig.set(
+                "cv_auto_generate_min_score",
+                int(request.form.get("cv_auto_generate_min_score", 9)),
+            )
+        except ValueError:
+            pass
+        tpl = request.form.get("cv_default_template", "classic")
+        from cv_generator import CV_TEMPLATE_NAMES
+        if tpl in CV_TEMPLATE_NAMES:
+            AppConfig.set("cv_default_template", tpl)
+
         return redirect(url_for("config_view", saved=1))
 
     # ── Logs ───────────────────────────────────────────────────────────────────
@@ -277,6 +297,128 @@ def _register_routes(app: Flask) -> None:
         }
         return jsonify(result)
 
+    # ── Scoring determinista ───────────────────────────────────────────────────
+    @app.route("/scoring", methods=["GET"])
+    def scoring_view():
+        current = AppConfig.get_all()
+        return render_template("scoring.html", current=current,
+                               saved=request.args.get("saved"))
+
+    @app.route("/scoring", methods=["POST"])
+    def scoring_save():
+        for key in ("scoring_positive", "scoring_negative"):
+            raw = request.form.get(key + "_json", "[]")
+            try:
+                terms = [[row[0].strip(), int(row[1])]
+                         for row in _json.loads(raw)
+                         if row[0].strip()]
+            except Exception:
+                terms = []
+            AppConfig.set(key, terms)
+        return redirect(url_for("scoring_view", saved=1))
+
+    # ── Perfil de candidato ────────────────────────────────────────────────────
+    @app.route("/candidate", methods=["GET"])
+    def candidate_view():
+        current = AppConfig.get_all()
+        return render_template("candidate.html", current=current,
+                               saved=request.args.get("saved"))
+
+    @app.route("/candidate", methods=["POST"])
+    def candidate_save():
+        AppConfig.set("candidate_seeking", request.form.get("candidate_seeking", "").strip())
+        AppConfig.set("candidate_about",   request.form.get("candidate_about",   "").strip())
+        raw_skills = request.form.get("candidate_skills_json", "[]")
+        try:
+            skills = [s.strip() for s in _json.loads(raw_skills) if s.strip()]
+        except Exception:
+            skills = []
+        AppConfig.set("candidate_skills", skills)
+        AppConfig.set("cv_base_curriculum", request.form.get("candidate_cv_markdown", "").strip())
+        return redirect(url_for("candidate_view", saved=1))
+
+    # ── CV viewer ──────────────────────────────────────────────────────────────
+    @app.route("/cv/<job_id>")
+    def cv_view(job_id):
+        job_record = ProcessedJob.query.filter_by(job_id=job_id).first_or_404()
+        cv_record  = GeneratedCV.query.filter_by(job_id=job_id).first()
+        from cv_generator import CV_TEMPLATE_NAMES
+        default_tpl = get_config().get("cv_default_template", "classic")
+        return render_template(
+            "cv.html",
+            job=job_record,
+            cv=cv_record,
+            cv_templates=CV_TEMPLATE_NAMES,
+            default_template=default_tpl,
+        )
+
+    @app.route("/api/cv/generate/<job_id>", methods=["POST"])
+    def api_cv_generate(job_id):
+        from cv_generator import generate_and_store
+        job_record = ProcessedJob.query.filter_by(job_id=job_id).first_or_404()
+
+        class _JobProxy:
+            pass
+        j           = _JobProxy()
+        j.job_id    = job_record.job_id
+        j.title     = job_record.title
+        j.company   = job_record.company
+        j.location  = job_record.location
+        j.url       = job_record.url
+        j.source    = job_record.source
+        j.full_desc = job_record.full_desc or ""
+        j.preview_text = job_record.llm_reason or ""
+        j.final_score  = job_record.llm_score
+
+        doc = request.args.get("doc", "both")  # "cv" | "cover_letter" | "both"
+        ok = generate_and_store(
+            j, get_config(),
+            db_session=db.session,
+            emit=make_log_callback("cv_generator"),
+            only=doc if doc in ("cv", "cover_letter") else None,
+        )
+        return jsonify({"ok": ok, "job_id": job_id})
+
+    @app.route("/api/cv/<job_id>/download")
+    def api_cv_download(job_id):
+        from flask import Response, abort
+        cv_record = GeneratedCV.query.filter_by(job_id=job_id).first_or_404()
+        doc = request.args.get("doc", "cv")
+        fmt = request.args.get("fmt", "md")
+
+        if doc == "cv":
+            content       = cv_record.cv_markdown or ""
+            filename_base = f"cv_{job_id}"
+        elif doc == "cover_letter":
+            content       = cv_record.cover_letter_markdown or ""
+            filename_base = f"carta_{job_id}"
+        else:
+            abort(400)
+
+        if not content:
+            abort(404)
+
+        if fmt == "pdf":
+            from cv_generator import markdown_to_pdf_bytes
+            try:
+                tpl = request.args.get("template", get_config().get("cv_default_template", "classic"))
+                pdf = markdown_to_pdf_bytes(content, template=tpl)
+                return Response(
+                    pdf,
+                    mimetype="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{filename_base}.pdf"'},
+                )
+            except ImportError:
+                return jsonify({"error": "WeasyPrint no instalado"}), 501
+            except Exception as e:
+                return jsonify({"error": str(e)}), 500
+
+        return Response(
+            content,
+            mimetype="text/plain; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{filename_base}.md"'},
+        )
+
     # ── API: Telegram test ─────────────────────────────────────────────────────
     @app.route("/api/telegram/test", methods=["POST"])
     def api_telegram_test():
@@ -318,6 +460,33 @@ def init_default_config():
         "telegram_chat_id":   "",
     }
     for k, v in defaults_llm.items():
+        AppConfig.set(k, v)
+
+    # Scoring determinista
+    from job_common import _POSITIVE, _NEGATIVE
+    AppConfig.set("scoring_positive", [[k, v] for k, v in _POSITIVE])
+    AppConfig.set("scoring_negative", [[k, v] for k, v in _NEGATIVE])
+
+    # CV generation
+    from cv_generator import DEFAULT_CV_TAILORING_PROMPT, DEFAULT_COVER_LETTER_PROMPT
+    defaults_cv = {
+        "cv_generation_enabled":      False,
+        "cv_auto_generate_min_score": 9,
+        "cv_base_curriculum":         "",
+        "cv_tailoring_prompt":        DEFAULT_CV_TAILORING_PROMPT,
+        "cover_letter_prompt":        DEFAULT_COVER_LETTER_PROMPT,
+        "cv_default_template":        "classic",
+    }
+    for k, v in defaults_cv.items():
+        AppConfig.set(k, v)
+
+    # Candidato
+    defaults_candidate = {
+        "candidate_seeking": "",
+        "candidate_about":   "",
+        "candidate_skills":  [],
+    }
+    for k, v in defaults_candidate.items():
         AppConfig.set(k, v)
 
     # Defaults de cada provider

@@ -10,6 +10,7 @@ HTTP con curl_cffi para mejor evasión de bot detection (TLS fingerprint spoofin
 """
 
 import logging
+import random
 import re
 import time
 from typing import Optional
@@ -67,7 +68,7 @@ class TecnoempleoProvider(JobProvider):
         else:
             applied_log = AppliedJobsLog(config.get("applied_log_path", "applied_jobs.json"))
 
-        scorer = DeterministicScorer()
+        scorer = DeterministicScorer(config)
         llm    = OpenAI(
             base_url=config.get("llm_base_url", "http://localhost:11434/v1"),
             api_key =config.get("llm_api_key",  "ollama"),
@@ -116,7 +117,8 @@ class TecnoempleoProvider(JobProvider):
         # ── 3. LLM preview ──────────────────────────────────────────────────
         emit(f"LLM preview: {len(pipeline)} ofertas")
         model         = config.get("llm_model", "llama3.1:8b")
-        system_prompt = config.get("evaluation_prompt", "")
+        from job_common import build_evaluation_prompt
+        system_prompt = build_evaluation_prompt(config)
 
         for job in pipeline:
             score, go, reason = evaluate_llm(job, llm, system_prompt, model)
@@ -136,7 +138,7 @@ class TecnoempleoProvider(JobProvider):
             delay = config.get("tecnoempleo_delay", 4)
             for job in for_detail:
                 _scrape_job_detail(job)
-                time.sleep(delay)
+                time.sleep(delay + random.uniform(0, 4))
                 score, go, reason = evaluate_llm(job, llm, system_prompt, model,
                                                  use_full_desc=True)
                 job.final_score  = score
@@ -165,6 +167,16 @@ class TecnoempleoProvider(JobProvider):
             notified = notify_job_if_new(job, config, db_session, applied_log)
             if notified:
                 stats["notified"] += 1
+
+            # ── CV auto-generation ───────────────────────────────────────────
+            if (
+                config.get("cv_generation_enabled", False)
+                and db_session is not None
+                and (job.final_score or 0) >= config.get("cv_auto_generate_min_score", 9)
+                and not job.skip_reason
+            ):
+                from cv_generator import generate_and_store
+                generate_and_store(job, config, db_session=db_session, emit=emit)
 
             # Auto-apply vía Playwright (si configurado y no dry_run)
             if (
@@ -322,7 +334,7 @@ def _scrape_job_list(search_url: str, config: dict) -> list[Job]:
         if next_btn and next_btn.get("href"):
             href     = next_btn["href"]
             page_url = href if href.startswith("http") else f"https://www.tecnoempleo.com{href}"
-            time.sleep(delay)
+            time.sleep(delay + random.uniform(0, 4))
         else:
             page_url = None
 

@@ -32,6 +32,12 @@ def get_config(source: str = None) -> dict:
         "llm_base_url", "llm_api_key", "llm_model", "evaluation_prompt",
         "telegram_token", "telegram_chat_id",
         "applied_log_path",
+        "scoring_positive", "scoring_negative",
+        "candidate_seeking", "candidate_about", "candidate_skills",
+        # CV generation (compartido entre todos los providers)
+        "cv_generation_enabled", "cv_auto_generate_min_score",
+        "cv_base_curriculum", "cv_tailoring_prompt", "cover_letter_prompt",
+        "cv_default_template",
     }
 
     result = {k: v for k, v in all_cfg.items() if k in shared_keys}

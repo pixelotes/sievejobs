@@ -1,0 +1,173 @@
+{% extends "base.html" %}
+{% block title %}Scoring — tecnobot{% endblock %}
+{% block header %}Scoring determinista{% endblock %}
+
+{% block content %}
+
+{% if saved %}
+<div class="alert alert-success alert-dismissible fade show" role="alert" id="saved-toast">
+  Configuración de scoring guardada.
+  <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+</div>
+<script>setTimeout(() => { const t = document.getElementById('saved-toast'); if(t) t.remove(); }, 3000);</script>
+{% endif %}
+
+<p class="text-muted small mb-3">
+  El scorer determinista puntúa cada oferta sumando los términos que aparecen en título,
+  empresa, ubicación, descripción y tags. Se aplica antes del LLM como filtro barato.
+  Los cambios afectan a los próximos ciclos de scraping; las ofertas ya procesadas no se recalculan.
+</p>
+
+<form method="post" action="/scoring" id="scoring-form">
+  <input type="hidden" name="scoring_positive_json" id="scoring_positive_json">
+  <input type="hidden" name="scoring_negative_json" id="scoring_negative_json">
+
+  <div class="row g-3">
+
+    <!-- Términos positivos -->
+    <div class="col-lg-6">
+      <div class="card h-100">
+        <div class="card-header py-2 fw-semibold text-success">
+          ✅ Términos positivos
+          <span class="badge bg-success ms-1" id="pos-count">0</span>
+        </div>
+        <div class="card-body p-0">
+          <div class="table-responsive" style="max-height:420px; overflow-y:auto;">
+            <table class="table table-sm table-hover mb-0">
+              <thead class="table-light sticky-top">
+                <tr>
+                  <th>Keyword</th>
+                  <th style="width:6.5rem;" class="text-center">Puntos</th>
+                  <th style="width:2.5rem;"></th>
+                </tr>
+              </thead>
+              <tbody id="pos-tbody"></tbody>
+            </table>
+          </div>
+          <!-- Añadir -->
+          <div class="p-2 border-top d-flex gap-2">
+            <input type="text" id="pos-kw" class="form-control form-control-sm"
+                   placeholder="keyword…" style="flex:1;">
+            <input type="number" id="pos-pts" class="form-control form-control-sm text-center"
+                   value="2" min="1" max="20" style="width:5rem;">
+            <button type="button" class="btn btn-sm btn-success" onclick="addTerm('pos')">+</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Términos negativos -->
+    <div class="col-lg-6">
+      <div class="card h-100">
+        <div class="card-header py-2 fw-semibold text-danger">
+          ❌ Términos negativos
+          <span class="badge bg-danger ms-1" id="neg-count">0</span>
+        </div>
+        <div class="card-body p-0">
+          <div class="table-responsive" style="max-height:420px; overflow-y:auto;">
+            <table class="table table-sm table-hover mb-0">
+              <thead class="table-light sticky-top">
+                <tr>
+                  <th>Keyword</th>
+                  <th style="width:6.5rem;" class="text-center">Puntos</th>
+                  <th style="width:2.5rem;"></th>
+                </tr>
+              </thead>
+              <tbody id="neg-tbody"></tbody>
+            </table>
+          </div>
+          <!-- Añadir -->
+          <div class="p-2 border-top d-flex gap-2">
+            <input type="text" id="neg-kw" class="form-control form-control-sm"
+                   placeholder="keyword…" style="flex:1;">
+            <input type="number" id="neg-pts" class="form-control form-control-sm text-center"
+                   value="-2" min="-20" max="-1" style="width:5rem;">
+            <button type="button" class="btn btn-sm btn-danger" onclick="addTerm('neg')">+</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <div class="position-sticky bottom-0 bg-body border-top py-2 mt-3" style="z-index:50;">
+    <button type="submit" class="btn btn-primary">💾 Guardar scoring</button>
+  </div>
+
+</form>
+
+<script>
+let _pos = {{ current.get('scoring_positive', []) | tojson }};
+let _neg = {{ current.get('scoring_negative', []) | tojson }};
+
+function esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function renderTable(list, tbodyId, side) {
+  const tbody = document.getElementById(tbodyId);
+  tbody.innerHTML = '';
+  list.forEach((row, i) => {
+    const pts = Number(row[1]);
+    const ptsColor = pts > 0 ? 'color:var(--bs-success);font-weight:600;'
+                             : 'color:var(--bs-danger);font-weight:600;';
+    const tr = document.createElement('tr');
+    tr.innerHTML =
+      `<td><input type="text" class="form-control form-control-sm border-0 bg-transparent"
+                  value="${esc(row[0])}"
+                  onchange="_lists['${side}'][${i}][0]=this.value; sync()"></td>` +
+      `<td><input type="number" class="form-control form-control-sm border-0 bg-transparent text-center"
+                  value="${pts}" min="-20" max="20" style="${ptsColor}"
+                  onchange="_lists['${side}'][${i}][1]=parseInt(this.value)||0; sync()"></td>` +
+      `<td><button type="button" class="btn btn-sm btn-outline-danger py-0 px-1"
+                   onclick="removeTerm('${side}',${i})">×</button></td>`;
+    tbody.appendChild(tr);
+  });
+  document.getElementById(side + '-count').textContent = list.length;
+}
+
+const _lists = { pos: _pos, neg: _neg };
+
+function render() {
+  renderTable(_pos, 'pos-tbody', 'pos');
+  renderTable(_neg, 'neg-tbody', 'neg');
+}
+
+function sync() {
+  document.getElementById('scoring_positive_json').value = JSON.stringify(_pos);
+  document.getElementById('scoring_negative_json').value = JSON.stringify(_neg);
+}
+
+function addTerm(side) {
+  const kw  = document.getElementById(side + '-kw').value.trim();
+  const pts = parseInt(document.getElementById(side + '-pts').value) || (side === 'pos' ? 2 : -2);
+  if (!kw) return;
+  _lists[side].push([kw, pts]);
+  document.getElementById(side + '-kw').value = '';
+  document.getElementById(side + '-pts').value = side === 'pos' ? 2 : -2;
+  render(); sync();
+  // Scroll to bottom of the new row
+  const tbody = document.getElementById(side + '-tbody');
+  tbody.lastElementChild?.scrollIntoView({ block: 'nearest' });
+}
+
+function removeTerm(side, i) {
+  _lists[side].splice(i, 1);
+  render(); sync();
+}
+
+// Enter en los inputs de añadir
+['pos','neg'].forEach(s => {
+  document.getElementById(s + '-kw').addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); addTerm(s); }
+  });
+});
+
+// Sync antes de enviar
+document.getElementById('scoring-form').addEventListener('submit', sync);
+
+render();
+sync();
+</script>
+
+{% endblock %}

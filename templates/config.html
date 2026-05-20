@@ -68,6 +68,76 @@
     </div>
   </div>
 
+  <!-- CV / Carta de presentación -->
+  <div class="card mb-3">
+    <div class="card-header fw-semibold">📄 CV / Carta de presentación</div>
+    <div class="card-body">
+      <div class="row g-3">
+
+        <div class="col-12">
+          <div class="form-check form-switch">
+            <input class="form-check-input" type="checkbox" role="switch"
+                   name="cv_generation_enabled" id="cv_generation_enabled"
+                   {{ 'checked' if current.get('cv_generation_enabled') }}>
+            <label class="form-check-label small fw-semibold" for="cv_generation_enabled">
+              Generación automática al notificar
+            </label>
+            <div class="text-muted" style="font-size:.78rem;">
+              Genera un CV adaptado y carta de presentación para cada oferta que supera
+              el umbral de score y se notifica por Telegram.
+            </div>
+          </div>
+        </div>
+
+        <div class="col-md-6">
+          <label class="form-label small fw-semibold">Score mínimo para auto-generar (LLM)</label>
+          <div class="d-flex align-items-center gap-2 mt-1">
+            <input type="range" class="form-range" name="cv_auto_generate_min_score"
+                   min="0" max="10"
+                   value="{{ current.get('cv_auto_generate_min_score', 9) | int }}"
+                   oninput="this.nextElementSibling.textContent=this.value">
+            <code class="fw-bold" style="min-width:2rem; text-align:center;">
+              {{ current.get('cv_auto_generate_min_score', 9) | int }}
+            </code>
+          </div>
+        </div>
+
+        <div class="col-md-6">
+          <label class="form-label small fw-semibold">Template PDF por defecto</label>
+          {% set tpl = current.get('cv_default_template', 'classic') %}
+          <select name="cv_default_template" class="form-select form-select-sm">
+            <option value="classic" {{ 'selected' if tpl == 'classic' }}>Clásico</option>
+            <option value="modern"  {{ 'selected' if tpl == 'modern'  }}>Moderno</option>
+            <option value="minimal" {{ 'selected' if tpl == 'minimal' }}>Minimalista</option>
+            <option value="ats"     {{ 'selected' if tpl == 'ats'     }}>ATS (sin estilos)</option>
+          </select>
+        </div>
+
+        <div class="col-12">
+          <label class="form-label small fw-semibold">System prompt — CV adaptado</label>
+          <textarea name="cv_tailoring_prompt" rows="5"
+                    class="form-control form-control-sm font-monospace"
+                    style="font-size:.8rem;">{{ current.get('cv_tailoring_prompt', '') }}</textarea>
+        </div>
+
+        <div class="col-12">
+          <label class="form-label small fw-semibold">System prompt — Carta de presentación</label>
+          <textarea name="cover_letter_prompt" rows="5"
+                    class="form-control form-control-sm font-monospace"
+                    style="font-size:.8rem;">{{ current.get('cover_letter_prompt', '') }}</textarea>
+        </div>
+
+        <div class="col-12">
+          <div class="alert alert-info py-2 small mb-0" role="alert">
+            El CV base en Markdown se configura en
+            <a href="/candidate">Perfil del candidato</a> — sección "CV base".
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
   <!-- Provider sections -->
   {% for sid, fields in schemas.items() %}
   {% set sections = fields | groupby('section') %}

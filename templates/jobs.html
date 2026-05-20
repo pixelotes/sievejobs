@@ -76,6 +76,8 @@
           {{ th_sort('LLM',       'llm',  'text-center') }}
           <th class="text-center">Estado</th>
           {{ th_sort('Fecha',     'date') }}
+          <th class="text-center">CV</th>
+          <th class="text-center">Carta</th>
         </tr>
       </thead>
       <tbody>
@@ -106,9 +108,33 @@
           <td class="text-muted" style="white-space:nowrap; font-size:0.8rem;">
             {{ job.processed_at.strftime('%d/%m %H:%M') if job.processed_at else '—' }}
           </td>
+          {# ── Columna CV ── #}
+          <td class="text-center" onclick="event.stopPropagation()">
+            {% if job.cv and job.cv.cv_markdown %}
+              <a href="/cv/{{ job.job_id }}"
+                 class="btn btn-sm btn-outline-secondary"
+                 style="padding:.15rem .45rem; font-size:.75rem;">Ver</a>
+            {% elif job.llm_score and job.llm_score >= 4 %}
+              <button class="btn btn-sm btn-outline-primary"
+                      style="padding:.15rem .45rem; font-size:.75rem;"
+                      onclick="generateDoc('{{ job.job_id }}', 'cv', this)">Gen.</button>
+            {% else %}—{% endif %}
+          </td>
+          {# ── Columna Carta ── #}
+          <td class="text-center" onclick="event.stopPropagation()">
+            {% if job.cv and job.cv.cover_letter_markdown %}
+              <a href="/cv/{{ job.job_id }}#cl"
+                 class="btn btn-sm btn-outline-secondary"
+                 style="padding:.15rem .45rem; font-size:.75rem;">Ver</a>
+            {% elif job.llm_score and job.llm_score >= 4 %}
+              <button class="btn btn-sm btn-outline-primary"
+                      style="padding:.15rem .45rem; font-size:.75rem;"
+                      onclick="generateDoc('{{ job.job_id }}', 'cover_letter', this)">Gen.</button>
+            {% else %}—{% endif %}
+          </td>
         </tr>
         {% else %}
-        <tr><td colspan="8" class="text-center text-muted py-4">No hay ofertas con los filtros seleccionados.</td></tr>
+        <tr><td colspan="10" class="text-center text-muted py-4">No hay ofertas con los filtros seleccionados.</td></tr>
         {% endfor %}
       </tbody>
     </table>
@@ -130,5 +156,30 @@
   </div>
   {% endif %}
 </div>
+
+<script>
+async function generateDoc(jobId, doc, btn) {
+  const orig = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = '…';
+  try {
+    const r = await fetch(`/api/cv/generate/${jobId}?doc=${doc}`, { method: 'POST' });
+    const d = await r.json();
+    if (d.ok) {
+      btn.textContent = 'Ver';
+      btn.className = 'btn btn-sm btn-outline-secondary';
+      btn.style.cssText = 'padding:.15rem .45rem; font-size:.75rem;';
+      const hash = doc === 'cover_letter' ? '#cl' : '';
+      btn.onclick = () => window.location.href = `/cv/${jobId}${hash}`;
+    } else {
+      btn.textContent = 'Error';
+      btn.disabled = false;
+    }
+  } catch(e) {
+    btn.textContent = orig;
+    btn.disabled = false;
+  }
+}
+</script>
 
 {% endblock %}

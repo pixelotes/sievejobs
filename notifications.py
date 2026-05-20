@@ -90,10 +90,13 @@ def send_telegram(job: Job, config: dict) -> bool:
 
 def send_telegram_test(config: dict) -> bool:
     """Envía un mensaje de prueba. Usado desde la UI de configuración."""
-    token   = config.get("telegram_token", "")
-    chat_id = config.get("telegram_chat_id", "")
+    token   = str(config.get("telegram_token", "")).strip()
+    chat_id = str(config.get("telegram_chat_id", "")).strip()
+
+    log.info(f"Telegram test: token={'***' + token[-6:] if len(token) > 6 else '(vacío)'}, chat_id={chat_id}")
 
     if not token or not chat_id:
+        log.warning("Telegram test: token o chat_id vacío")
         return False
 
     try:
@@ -106,6 +109,7 @@ def send_telegram_test(config: dict) -> bool:
             },
             timeout=10,
         )
+        log.info(f"Telegram test response: {resp.status_code} — {resp.text[:300]}")
         return resp.status_code == 200
     except Exception as e:
         log.error(f"Error Telegram test: {e}")

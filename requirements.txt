@@ -37,5 +37,11 @@ playwright>=1.42.0
 # Terminal UI (CLI)
 rich>=13.7.0
 
+# CV generation (Markdown → PDF)
+# Requiere deps del sistema: libcairo2 libpango-1.0-0 libpangocairo-1.0-0 libgdk-pixbuf2.0-0
+# sudo apt-get install python3-cffi libcairo2 libpango-1.0-0 libpangocairo-1.0-0 libgdk-pixbuf2.0-0 shared-mime-info
+markdown2>=2.4.0
+weasyprint>=62.0
+
 # Utilidades
 python-dotenv>=1.0.0

@@ -34,6 +34,7 @@ class ProcessedJob(db.Model):
     easy_apply   = db.Column(db.Boolean, default=False)
     skip_reason  = db.Column(db.String(64), nullable=True)
     llm_reason   = db.Column(db.String(512), nullable=True)
+    full_desc    = db.Column(db.Text, nullable=True)
     processed_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
 
     # ── Métodos de clase ───────────────────────────────────────
@@ -64,6 +65,7 @@ class ProcessedJob(db.Model):
         record.easy_apply  = getattr(job, "is_easy_apply", False)
         record.skip_reason = job.skip_reason or None
         record.llm_reason  = getattr(job, "final_reason", None) or None
+        record.full_desc   = (getattr(job, "full_desc", None) or None)
 
         db.session.commit()
         return record
@@ -132,3 +134,29 @@ class RunLog(db.Model):
     jobs_notified  = db.Column(db.Integer, default=0)
     jobs_applied   = db.Column(db.Integer, default=0)
     error          = db.Column(db.Text, nullable=True)
+
+
+# ══════════════════════════════════════════════════════════════
+#  GeneratedCV
+# ══════════════════════════════════════════════════════════════
+class GeneratedCV(db.Model):
+    __tablename__ = "generated_cvs"
+
+    id                    = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    job_id                = db.Column(
+                              db.String(64),
+                              db.ForeignKey("processed_jobs.job_id"),
+                              unique=True, nullable=False, index=True,
+                            )
+    cv_markdown           = db.Column(db.Text, nullable=True)
+    cover_letter_markdown = db.Column(db.Text, nullable=True)
+    generated_at          = db.Column(
+                              db.DateTime,
+                              default=lambda: datetime.now(timezone.utc),
+                            )
+    error                 = db.Column(db.Text, nullable=True)
+
+    job = db.relationship(
+        "ProcessedJob",
+        backref=db.backref("cv", uselist=False, lazy="joined"),
+    )

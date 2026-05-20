@@ -71,7 +71,7 @@ class LinkedInProvider(JobProvider):
         else:
             applied_log = AppliedJobsLog(config.get("applied_log_path", "applied_jobs.json"))
 
-        scorer = DeterministicScorer()
+        scorer = DeterministicScorer(config)
         llm    = OpenAI(
             base_url=config.get("llm_base_url", "http://localhost:11434/v1"),
             api_key =config.get("llm_api_key",  "ollama"),
@@ -129,7 +129,8 @@ class LinkedInProvider(JobProvider):
         # ── 3. Evaluación LLM ───────────────────────────────────────────────
         emit(f"LLM: {len(pipeline)} ofertas")
         model         = config.get("llm_model", "llama3.1:8b")
-        system_prompt = config.get("evaluation_prompt", "")
+        from job_common import build_evaluation_prompt
+        system_prompt = build_evaluation_prompt(config)
         notify_min    = config.get("linkedin_notify_min_score", 5)
 
         for job in pipeline:
@@ -154,6 +155,16 @@ class LinkedInProvider(JobProvider):
             notified = notify_job_if_new(job, config, db_session, applied_log)
             if notified:
                 stats["notified"] += 1
+
+            # ── CV auto-generation ───────────────────────────────────────────
+            if (
+                config.get("cv_generation_enabled", False)
+                and db_session is not None
+                and (job.final_score or 0) >= config.get("cv_auto_generate_min_score", 9)
+                and not job.skip_reason
+            ):
+                from cv_generator import generate_and_store
+                generate_and_store(job, config, db_session=db_session, emit=emit)
 
             # ── 5. Easy Apply ────────────────────────────────────────────────
             apply_min = config.get("linkedin_apply_min_score", 7)
